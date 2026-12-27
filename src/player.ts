@@ -5,9 +5,15 @@ import { settings } from './settings';
 import { createPostwoman, type Postwoman, type OutfitId, OUTFITS } from './character';
 import { walkBounceAmp } from './arc';
 import { latLonToDir, surfacePos, surfaceQuat } from './biomes/geo';
-import { resolveCollision } from './collision';
+import { resolveSweep } from './collision';
 
 const SPEED = 4.6;
+// Touch-speed tiers (2026-10-17, in-house DeepSeek lane): joystick deflection
+// maps to stroll / walk / hurry, blended exponentially — no step changes.
+const TIER_STROLL = 0.45;
+const TIER_WALK = 0.75;
+const TIER_HURRY = 1.0;
+const TIER_BLEND = 6; // per-second blend rate between tiers
 const HOVER = 0.05; // capsule feet sit ~0.07 above group origin; keep group near the surface
 const GRAVITY = 26;
 const JUMP_VELOCITY = 8.5;
@@ -65,10 +71,10 @@ function groundAt(x: number, z: number): number {
 export class Player {
   readonly group = new THREE.Group();
   character: Postwoman;
-  outfit: OutfitId = 'postal';
+  outfit: OutfitId = 'original';
   /** Head-local yaw for the character to glance toward; set by main.ts. */
   lookYaw: number | undefined = undefined;
-  private facing = new THREE.Vector3(1, 0, 0); // plane direction, y=0
+  private facing = new THREE.Vector3(0.39, -0.52, 0.76).normalize(); // toward Hazratganj arcade
   /** 2D gameplay position (x=lonDeg, z=-latDeg). Rendered on the sphere. */
   private coord = new THREE.Vector3();
   private verticalVel = 0;
@@ -83,6 +89,10 @@ export class Player {
   private coyoteTimer = 0;
   private bufferTimer = 0;
   private wasSupported = true;
+  // In-house DeepSeek lane (2026-10-17): blended touch-speed tier factor
+  // from deflection magnitude; last movement state for tier-aware hops.
+  private tierFactor = TIER_HURRY;
+  private lastMoving = false;
 
   // character animation metrics
   private readonly prevPos = new THREE.Vector3();
@@ -100,7 +110,7 @@ export class Player {
 
     // Spawn at the Himalayan village post office (72.05°N, 2.8°E) —
     // the player starts where the roads and buildings are.
-    const p0 = latLonToDir(72.05, 2.8);
+    const p0 = latLonToDir(30.26, 85.06); // Lucknow spawn: Atal Chowk crossing (local x=-4,z=6), arcade view
     this.coord.set(p0.x, 0, p0.z);
     this.smoothGroundY = groundAt(p0.x, p0.z) + HOVER;
     this.syncTransform();
@@ -141,6 +151,13 @@ export class Player {
     this.group.quaternion.setFromRotationMatrix(_basisM);
   }
 
+  teleport(latDeg: number, lonDeg: number): void {
+    const p = latLonToDir(latDeg, lonDeg);
+    this.coord.set(p.x, 0, p.z);
+    this.smoothGroundY = groundAt(p.x, p.z) + HOVER;
+    this.syncTransform();
+  }
+
   facingDir(out = new THREE.Vector3()): THREE.Vector3 {
     return out.copy(this.facing);
   }
@@ -178,7 +195,10 @@ export class Player {
     this.grounded = false;
     this.coyoteTimer = 0;
     this.bufferTimer = 0;
-    this.verticalVel = JUMP_VELOCITY;
+    // Idea 1 (implemented): hurry-tier hop — a running jump carries a touch
+    // more lift than a standing one. Standing hops keep the old velocity.
+    this.verticalVel =
+      JUMP_VELOCITY * (this.lastMoving ? 0.9 + 0.2 * this.tierFactor : 1);
     this.jumpOffset = 0.0001;
     this.character.playJump();
   }
@@ -204,8 +224,21 @@ export class Player {
     // wish (world tangent) -> plane coords (x=east/lon, z=-north/lat)
     _wish2.set(wish.dot(_eastW), 0, -wish.dot(_northW));
     _tangent.copy(_wish2);
+    // Touch-speed tiers (in-house DeepSeek coverage, 2026-10-17): the wish
+    // magnitude carries joystick deflection (0..1 after the input deadzone
+    // rescale; keyboard = 1; strafe x is 1.5x via main.ts, so clamp at 1).
+    // Three tiers — stroll / walk / hurry — blended exponentially; zero
+    // slide on stop because no displacement is committed when !moving.
+    const defl = Math.min(1, _wish2.length());
     const moving = _tangent.lengthSq() > 0.0004;
     if (moving) _tangent.normalize();
+    this.lastMoving = moving;
+    if (moving) {
+      const targetTier =
+        defl < 0.33 ? TIER_STROLL : defl < 0.66 ? TIER_WALK : TIER_HURRY;
+      this.tierFactor +=
+        (targetTier - this.tierFactor) * (1 - Math.exp(-TIER_BLEND * dt));
+    }
 
     const px = this.coord.x;
     const pz = this.coord.z;
@@ -238,7 +271,7 @@ export class Player {
     let nx = px;
     let nz = pz;
     if (moving && !(tooSteep && grade > 0)) {
-      const dist = SPEED * this.speedMult * dt;
+      const dist = SPEED * this.tierFactor * this.speedMult * dt;
       const tx = px + _tangent.x * dist;
       const tz = pz + _tangent.z * dist;
       const rise = groundAt(tx, tz) - curH;
@@ -264,13 +297,13 @@ export class Player {
       }
       if (accepted) {
         // Collision: don't walk through buildings
-        const resolved = resolveCollision(ax, az);
+        const resolved = resolveSweep(px, pz, ax, az); // swept: no wall tunnelling on lag frames
         nx = resolved.x;
         nz = resolved.z;
         // turn to face travel direction (world tangent space)
         _tmpA.set(_tangent.x, 0, _tangent.z); // plane -> world tangent
         _tmpB.copy(_eastW).multiplyScalar(_tmpA.x).addScaledVector(_northW, -_tmpA.z);
-        this.facing.lerp(_tmpB.normalize(), 1 - Math.exp(-12 * dt));
+        this.facing.lerp(_tmpB.normalize(), 1 - Math.exp(-7 * dt)); // calm turn, no spin
         this.facing.addScaledVector(_upVec, -this.facing.dot(_upVec)).normalize();
       }
     }
