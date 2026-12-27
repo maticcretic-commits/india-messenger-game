@@ -41,6 +41,18 @@ export function initCleanHud(): void {
       touch-action: manipulation;
     }
     body.hud-open #hud-menu-btn { background: #ffd98a; }
+    /* One card at a time: title owns first screen (Messenger Begin pattern) */
+    body:has(#title-screen) #mission-card,
+    body:has(#title-screen) #hud-menu-btn,
+    body:has(#title-screen) #story-box,
+    body:has(#title-screen) #tutorial-box,
+    body:has(#title-screen) #tutorial-prompt,
+    body:has(#title-screen) #joystick-base,
+    body:has(#title-screen) #action-btn,
+    body:has(#title-screen) #login-overlay,
+    body:has(#title-screen) #tutorial-skip,
+    body:has(#title-screen) #caption-bar { display: none !important; }
+    body:has(#story-box) #tutorial-prompt { display: none !important; }
     body.hud-open #music-btn { top: 60px !important; }
     body.hud-open #minimap { top: 108px !important; }
     body.hud-open #daynight-btn { top: 180px !important; }
