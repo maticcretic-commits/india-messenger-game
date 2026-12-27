@@ -48,6 +48,15 @@ export function terrainHeight(pos: THREE.Vector3): number {
   h = h * (1 - m) - m * 1.1; // carve the lake basin (below water shell)
   // Flatten the Himalayan village plateau (post office, houses, roads)
   h = flattenVillage(pos, h);
+  { const d=Math.hypot(pos.x+52,pos.z+30); if(d<14){const t=smoothstep(14,7,d); h=h*(1-t)+0.15*t;} } // Varanasi ghat shelf
+  // Lucknow district plateau: flat city ground, no hills poking through
+  // the bazaar slab, player feet level with streets (centre 80.91,-26.85).
+  { const d=Math.hypot(pos.x-80.91,pos.z+26.85);
+    // Flat Lucknow ONLY: whole district (plane radius ~21 at corners) is
+    // exactly one height — no feather inside shops/streets, so altitude can
+    // never suddenly rise at a shop. Feather only far outside district.
+    if(d<24) h=LUCKNOW_HEIGHT;
+    else if(d<34){const t=smoothstep(34,24,d); h=h*(1-t)+LUCKNOW_HEIGHT*t;} }
   // Himalayan foothills rise toward the north pole (after flattening so the
   // village plateau rides up with the range instead of being wiped out).
   const lat = -z;
@@ -61,6 +70,12 @@ const VILLAGE_RADIUS = 5;
 const VILLAGE_HEIGHT = (() => {
   const n = noise(VILLAGE_POS.x * NS + 10, VILLAGE_POS.z * NS);
   const d = detail(VILLAGE_POS.x * DS, VILLAGE_POS.z * DS);
+  return (n - 0.5) * 2.4 + (d - 0.5) * 0.6;
+})();
+
+const LUCKNOW_HEIGHT = (() => {
+  const n = noise(80.91 * NS + 10, -26.85 * NS);
+  const d = detail(80.91 * DS, -26.85 * DS);
   return (n - 0.5) * 2.4 + (d - 0.5) * 0.6;
 })();
 
@@ -142,11 +157,17 @@ export function buildPlanet(): THREE.Group {
     // Rock on high ground
     if (h > 0.8) col.lerp(ROCK, smoothstep(0.8, 1.4, h));
     // Snow: high ground + polar cap
-    const snowM = Math.max(smoothstep(1.2, 1.8, h), smoothstep(60, 75, latD));
+    const snowM = Math.max(smoothstep(60, 75, latD), zoneMask(plane,HIMALAYA_POS,12,7)*smoothstep(0.7,1.4,h)); // snow ONLY Himalaya/polar — never Varanasi/Lucknow
     if (snowM > 0.001) col.lerp(SNOW, snowM * 0.95);
     // Himalaya snowfield
     const himM = zoneMask(plane, HIMALAYA_POS, 12, 7);
     if (himM > 0.001) col.lerp(SNOW, himM * 0.9);
+    // Varanasi: warm sandstone ghat ground, winter haze tint, NO snow/ice
+    const varM = zoneMask(plane, new THREE.Vector3(-52,0,-30), 16, 9);
+    if (varM > 0.001) col.lerp(new THREE.Color(0xcfa06b), varM * 0.92);
+    // Lucknow: warm city pavement ground under the district
+    const lkoM = zoneMask(plane, new THREE.Vector3(80.91, 0, -26.85), 34, 24);
+    if (lkoM > 0.001) col.lerp(new THREE.Color(0xb8a888), lkoM * 0.92);
     // Lake basin -> sandy rim (water shell shows in the deep part)
     const lm = lakeMask(plane);
     if (lm > 0.12 && lm <= 0.42) col.lerp(SAND, smoothstep(0.12, 0.42, lm));
