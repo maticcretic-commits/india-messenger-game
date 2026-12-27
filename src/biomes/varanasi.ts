@@ -282,6 +282,44 @@ export const varanasiBiome: BiomeModule = {
     buildBoat(boat1);
     buildBoat(boat2);
 
+
+    // --- 6b. REAL VARANASI: old-city lanes, houses, temples row, aarti ---
+    // Narrow galis behind ghat: tall old houses both sides, signs, wires poles
+    const houseCols=[0xd9b380,0xc98a5a,0xe3cda3,0xb9784f,0xd6a06a];
+    for(let i=0;i<14;i++){
+      const side=i%2?1:-1, zz=side*(5.2+(i%3)*1.1), xx=-4.5-Math.floor(i/2)*1.35;
+      const m=frameMatrix(xx,zz,0); const hh=2.2+((i*37)%10)/6;
+      boxAt(1.25,hh,1.5,houseCols[i%5],m,0,hh/2,0);
+      boxAt(1.4,0.18,1.65,0x8c4630,m,0,hh+0.09,0);
+      for(let w=0;w<3;w++) boxAt(0.08,0.42,0.34,w%2?0xffd98a:0x3a2a1c,m,0.65,0.7+w*0.75,-0.4+(w%2)*0.8);
+      boxAt(0.06,0.5,0.8,[0xe8452c,0x1f7a8c,0xf59e0b][i%3],m,0.66,0.45,0); // shop sign
+    }
+    // Temple skyline row (varied shikhara)
+    for(let i=0;i<5;i++){ const m=frameMatrix(-5.8,-6+i*3,0); const sc=0.75+i*0.14;
+      boxAt(1.5*sc,1.6*sc,1.5*sc,C.terracotta,m,0,0.8*sc,0);
+      coneAt(0.75*sc,2.0*sc,4,C.terracottaLight,m,0,2.6*sc,0);
+      coneAt(0.16,0.45,6,C.kalasha,m,0,3.8*sc,0);
+      garland(m,0.8*sc,1.45*sc,-0.5,0.8*sc,1.45*sc,0.5,0.14,9,false);
+    }
+    // Ganga Aarti: 7 priest platforms, big tiered brass lamps, umbrellas
+    for(let i=0;i<7;i++){ const zz=-3.6+i*1.2; const m=frameMatrix(0.4,zz,1.55);
+      boxAt(0.85,0.28,0.85,0x8a5a2b,m,0,0.14,0); // chowki
+      cylAt(0.16,0.24,0.75,0xf3e2c2,m,0,0.65,0); // priest kurta body
+      sphereAt(0.17,0x8d5a3b,m,0,1.22,0); // head
+      cylAt(0.05,0.05,0.85,C.brass,m,0.42,0.7,0); // lamp stand
+      coneAt(0.30,0.28,8,C.brass,m,0.42,1.22,0); coneAt(0.20,0.22,8,C.brass,m,0.42,1.45,0);
+      coneAt(0.11,0.34,7,C.flame,m,0.42,1.72,0); // aarti flame
+      coneAt(0.62,0.28,8,i%2?0xe8452c:0xf59e0b,m,-0.15,1.95,0); // ceremonial umbrella
+      cylAt(0.03,0.03,1.1,C.wood,m,-0.15,1.35,0);
+    }
+    // More boats + boatmen silhouettes, moored row
+    for(let i=0;i<5;i++){ const m=frameMatrix(6.7+(i%2)*1.1,-4.6+i*2.3,0.12,Math.PI/2+(i-2)*0.08);
+      boxAt(2.2,0.38,0.8,i%2?C.hullB:C.hullA,m,0,0.2,0);
+      boxAt(1.7,0.09,0.55,C.hullDark,m,0,0.42,0);
+      cylAt(0.14,0.18,0.62,[0xe8dcc0,0xd94f30,0x2e7d8c][i%3],m,-0.5,0.72,0);
+      sphereAt(0.14,0x8d5a3b,m,-0.5,1.18,0);
+      const oar=new THREE.CylinderGeometry(0.03,0.03,1.7,5); oar.rotateZ(0.8); addPart(oar,C.wood,local(m,-0.2,0.65,0.55));
+    }
     // --- merge ALL statics into ONE mesh (object #1) ---
     const merged = mergeGeometries(parts, false);
     if (merged) {
@@ -309,6 +347,50 @@ export const varanasiBiome: BiomeModule = {
       (() => { const m = toon(0x0f6f7a); m.transparent = true; m.opacity = 0.88; return m; })(),
     );
     scene.add(river);
+    // Winter sunrise fog: soft translucent bands over Ganga (not snow)
+    const fogMat=new THREE.MeshBasicMaterial({color:0xf6e3c2,transparent:true,opacity:0.20,depthWrite:false,side:THREE.DoubleSide});
+    const fogBands: THREE.Mesh[]=[];
+    for(let i=0;i<5;i++){ const fg=new THREE.PlaneGeometry(5.5,9); fg.rotateX(-Math.PI/2);
+      const fm=new THREE.Mesh(fg,fogMat.clone()); const d=dirAt(7.4,-2+i*1.1);
+      fm.position.set(d.x,ctx.groundH(d)+0.55+i*0.22,d.z); scene.add(fm); fogBands.push(fm); }
+    // Sunrise glow disc low over river
+    const sunC=document.createElement('canvas'); sunC.width=sunC.height=128; const sg=sunC.getContext('2d')!;
+    const grad=sg.createRadialGradient(64,64,4,64,64,64); grad.addColorStop(0,'rgba(255,214,140,1)'); grad.addColorStop(0.35,'rgba(255,160,80,0.75)'); grad.addColorStop(1,'rgba(255,140,60,0)');
+    sg.fillStyle=grad; sg.fillRect(0,0,128,128);
+    const sunSprite=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(sunC),transparent:true,depthWrite:false}));
+    { const d=dirAt(13,0); sunSprite.position.set(d.x,ctx.groundH(d)+3.2,d.z); sunSprite.scale.set(9,9,1); scene.add(sunSprite); }
+
+    // --- 7b. GANGA AARTI animated (original, reference pattern only):
+    // seven priests already stand on chowkis (6b); their tiered-lamp flames
+    // now trace slow circles IN UNISON (the ceremony's signature), with
+    // warm reflection streaks on the Ganga. No video/recording copied.
+    const flameTexC = document.createElement('canvas'); flameTexC.width = flameTexC.height = 64;
+    { const fg = flameTexC.getContext('2d')!;
+      const gr = fg.createRadialGradient(32, 40, 2, 32, 32, 30);
+      gr.addColorStop(0, 'rgba(255,246,200,1)'); gr.addColorStop(0.4, 'rgba(255,170,60,0.85)');
+      gr.addColorStop(1, 'rgba(255,110,30,0)'); fg.fillStyle = gr; fg.fillRect(0, 0, 64, 64); }
+    const flameTex = new THREE.CanvasTexture(flameTexC);
+    interface AartiFlame { sp: THREE.Sprite; cx: number; cy: number; cz: number; streak: THREE.Mesh }
+    const aartiFlames: AartiFlame[] = [];
+    for (let i = 0; i < 7; i++) {
+      const zz = -3.6 + i * 1.2;
+      const d = dirAt(0.82, zz);
+      const baseY = ctx.groundH(d) + 1.55 + 1.72; // priest lamp height (see 6b)
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: flameTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      sp.scale.set(0.85, 1.15, 1);
+      sp.position.set(d.x, baseY, d.z);
+      scene.add(sp);
+      // reflection streak on the river, stretching east from the flame
+      const streak = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.32),
+        new THREE.MeshBasicMaterial({ color: 0xffa63d, transparent: true, opacity: 0.35,
+          depthWrite: false, blending: THREE.AdditiveBlending }));
+      streak.rotation.x = -Math.PI / 2;
+      const rd = dirAt(4.6, zz);
+      streak.position.set(rd.x, ctx.groundH(rd) + 0.2, rd.z);
+      scene.add(streak);
+      aartiFlames.push({ sp, cx: d.x, cy: baseY, cz: d.z, streak });
+    }
 
     // --- 8. floating diyas: ONE InstancedMesh (object #3) ---
     const DIYA_N = 10;
@@ -369,6 +451,16 @@ export const varanasiBiome: BiomeModule = {
     }
 
     const update = (_dt: number, t: number): void => {
+      // Aarti flames: one shared slow circle for all seven (unison), flicker per priest
+      const ang = t * 0.55;
+      aartiFlames.forEach((f, i) => {
+        f.sp.position.set(f.cx + Math.cos(ang) * 0.34, f.cy + Math.sin(ang) * 0.3, f.cz);
+        const fl = 0.92 + 0.14 * Math.sin(t * 7 + i * 1.9);
+        f.sp.scale.set(0.85 * fl, 1.15 * fl, 1);
+        (f.streak.material as THREE.MeshBasicMaterial).opacity =
+          0.26 + 0.14 * (0.5 + 0.5 * Math.sin(t * 2.2 + i * 1.3));
+      });
+      fogBands.forEach((f,i)=>{f.position.z+=Math.sin(t*0.12+i)*0.0015; (f.material as THREE.MeshBasicMaterial).opacity=0.14+0.07*Math.sin(t*0.25+i*1.7);});
       const m4 = new THREE.Matrix4();
       const p = new THREE.Vector3();
       const q = new THREE.Quaternion();
