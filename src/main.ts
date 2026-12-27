@@ -5,11 +5,11 @@ import { buildScenery, updateScenery } from './scenery';
 import { buildSketchSky, PAL } from './sketch';
 import { Player } from './player';
 import { FollowCamera } from './camera';
-import { Input } from './input';
+import { Input, isTouchControls } from './input';
 import { buildNPCs, updateNPCs, nearestNPC, nearestNPCObject, getNPCEntry, type Placed } from './npcs';
 import { buildBiomes, BIOME_CENTERS, BIOME_ZONES } from './biomes/registry';
 import { showTitle, isTitleUp } from './title';
-import { latLonToDir, planeFromSphere } from './biomes/geo';
+import { latLonToDir, planeFromSphere, surfacePos } from './biomes/geo';
 import { startDialogue, isDialogueOpen, closeDialogue, setDeliverHandler, setAcceptHandler } from './dialogue';
 import {
   canAcceptFrom,
@@ -20,7 +20,11 @@ import {
 } from './delivery';
 import { settings, saveSettings } from './settings';
 import { initAudio, setMusicMuted, setSfxMuted } from './audio';
-import { startMusic, setMusicMutedGen } from './music';
+import { startMusic, setMusicMutedGen, setAartiMode } from './music';
+import { playPickupMotif, playDeliveryMotif, playDiscoveryShimmer } from './motifs';
+import { initWayfinding, setDeliveryTarget, updateWayfinding } from './wayfinding';
+import { initFootprints, tryDropFootprint, updateFootprints } from './footprints';
+import { initPostBoxes, tapPostBox, updatePostBoxes, postBoxHitMeshes } from './postboxes';
 
 // First pointer/touch also unlocks audio (mobile players may never press a key)
 window.addEventListener('pointerdown', () => startMusic(), { once: false });
@@ -38,10 +42,14 @@ import {
 } from './postcard';
 import { wavesFirst, isVisited } from './arc';
 import { KidTutorial, isTutorialDone } from './tutorial';
-import { buildProgressHUD, recordDelivery, showStickerEarned, updateProgressHUD } from './progress';
+import { buildProgressHUD, recordDelivery, showStickerEarned, updateProgressHUD, getProgress } from './progress';
 import { Multiplayer } from './multiplayer';
 import { showLogin, showChatPicker } from './login';
 import { buildRoads } from './roads';
+import { initFX, fxUpdate, fxRender, fxResize } from './fx';
+import { buildScoreboard, updateScoreboard } from './scoreboard';
+import { buildMissionUI, updateMission, initMissionBeacon } from './lucknow-mission';
+import { initQualityPlus } from './quality-plus';
 
 // Multiplayer instance (null = solo mode)
 let mp: Multiplayer | null = null;
@@ -96,17 +104,26 @@ function detectPotatoMode(): boolean {
  * Zone streaming: hide biome groups far from player (Grok perf fix).
  * Only the current + neighboring zones stay visible.
  * Called every 30 frames to avoid per-frame overhead.
+ *
+ * BUG FIX (2026-10-17): monuments must be visible BEFORE the player can
+ * collide with them. Each biome's visibility distance now accounts for its
+ * collider radius — a monument is always visible from at least 30 units
+ * before its collision range. No more pop-in, no more invisible walls.
  */
 function updateZoneStreaming(): void {
   if (!player || biomeGroups.length === 0) return;
-  const px = player.group.position.x;
-  const pz = player.group.position.z;
+  // bg.center is PLANE coords (lon, -lat): convert player world -> plane.
+  const wp = player.group.position;
+  const px = Math.atan2(wp.x, -wp.z) * 180 / Math.PI;
+  const pz = -Math.asin(Math.max(-1, Math.min(1, wp.y / (wp.length() || 1)))) * 180 / Math.PI;
 
   for (const bg of biomeGroups) {
     const d = Math.hypot(px - bg.center.x, pz - bg.center.z);
-    // Visible if within zone radius + generous margin (14 units)
-    // This keeps current zone + adjacent zones live, hides the rest
-    const visible = d < bg.radius * PLANET_RADIUS + 14;
+    // Base: zone radius + margin (30 units, up from 14 — gentler pop-in)
+    // Monument fix: collider radius + 30 ensures the monument is visible
+    // well before the player can reach its collision circle
+    const visDist = Math.max(bg.radius * PLANET_RADIUS + 30, bg.colliderR + 30);
+    const visible = d < visDist;
     if (bg.group.visible !== visible) {
       bg.group.visible = visible;
     }
@@ -148,7 +165,7 @@ let player: Player;
 let director: DeliveryDirector;
 let tutorial: KidTutorial | null = null;
 let updateBiomes: (dt: number, t: number) => void;
-let biomeGroups: Array<{ id: string; group: THREE.Group; center: THREE.Vector3; radius: number }> = [];
+let biomeGroups: Array<{ id: string; group: THREE.Group; center: THREE.Vector3; radius: number; colliderR: number }> = [];
 let potatoMode = false;
 let viewCenter: THREE.Vector3 | null = null;
 
@@ -185,15 +202,11 @@ function ensureTalkPrompt(): void {
   talkPrompt = document.createElement('div');
   talkPrompt.id = 'talk-prompt';
   talkPrompt.style.cssText =
-    'position:fixed;left:50%;bottom:90px;transform:translateX(-50%);' +
+    `position:fixed;left:50%;bottom:${window.innerWidth < 820 ? 178 : 90}px;transform:translateX(-50%);` +
     'background:rgba(30,26,20,0.9);color:#fdf6e3;border:2px solid #e8a33d;' +
     'border-radius:12px;padding:10px 18px;font:600 15px system-ui;z-index:25;' +
     'display:none;pointer-events:none;white-space:nowrap;';
-  talkPrompt.innerHTML =
-    '💬 <span id="talk-name"></span> — ' +
-    (window.matchMedia('(pointer: coarse)').matches
-      ? 'tap them or the button!'
-      : '<b>E</b> to talk');
+  talkPrompt.innerHTML = '💬 <span id="talk-name"></span>';
   document.body.appendChild(talkPrompt);
 }
 
@@ -204,7 +217,7 @@ function ensureCarriedIndicator(): void {
   carriedEl = document.createElement('div');
   carriedEl.id = 'carried-letter';
   carriedEl.style.cssText =
-    'position:fixed;top:14px;left:50%;transform:translateX(-50%);' +
+    'position:fixed;top:52px;left:50%;transform:translateX(-50%);' +
     'background:rgba(30,26,20,0.92);color:#fdf6e3;border:2px solid #7fb069;' +
     'border-radius:12px;padding:8px 16px;font:600 14px system-ui;z-index:25;' +
     'display:none;pointer-events:none;white-space:nowrap;';
@@ -217,7 +230,7 @@ function updateCarriedIndicator(): void {
   if (!carriedEl) return;
   if (letter) {
     carriedEl.style.display = 'block';
-    carriedEl.innerHTML = `✉️ Carrying letter for <b>${letter.toName}</b> · ${letter.toNameHi}`;
+    carriedEl.innerHTML = `✉️ → <b>${letter.toName}</b>`;
   } else {
     carriedEl.style.display = 'none';
   }
@@ -366,6 +379,8 @@ function tryInteract(): void {
         if (letter) {
           announce(`Letter accepted for ${letter.toName}. Find them to deliver it.`);
           updateCarriedIndicator();
+          playPickupMotif();
+          setDeliveryTarget(letter.toId);
           // Tutorial: player accepted a letter
           if (tutorial) tutorial.acceptedLetter();
         }
@@ -425,6 +440,49 @@ function wireTouchActionButton(): void {
   document.body.appendChild(actionBtn);
 }
 
+// ---------- camera buttons: reset + sensitivity (touch only) ----------
+function wireCameraButtons(): void {
+  if (!isTouchControls() || document.getElementById('cam-reset')) return;
+  const wrap = document.createElement('div');
+  wrap.id = 'cam-buttons';
+  wrap.style.cssText =
+    'position:fixed;right:18px;bottom:112px;z-index:30;display:flex;' +
+    'flex-direction:column;gap:8px;align-items:center;';
+  const mk = (id: string, label: string, aria: string) => {
+    const b = document.createElement('button');
+    b.id = id; b.type = 'button'; b.textContent = label;
+    b.setAttribute('aria-label', aria);
+    b.style.cssText =
+      'width:52px;height:52px;border-radius:50%;font-size:20px;font-weight:700;' +
+      'border:3px solid rgba(255,255,255,0.85);color:#2b2620;' +
+      'background:rgba(255,253,246,0.92);box-shadow:0 3px 10px rgba(0,0,0,0.35);' +
+      'touch-action:manipulation;';
+    wrap.appendChild(b);
+    return b;
+  };
+  const reset = mk('cam-reset', '⟲', 'Reset camera behind player');
+  reset.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (player && follow) follow.resetBehind(player);
+  });
+  const label = document.createElement('div');
+  label.id = 'cam-sens-label';
+  label.style.cssText =
+    'background:rgba(20,16,10,0.55);color:#fff6df;border-radius:999px;' +
+    'padding:2px 8px;font-size:11px;font-weight:700;pointer-events:none;';
+  const refresh = () => {
+    label.textContent = 'Cam ' + (input ? input.sensitivity.toFixed(1) : '1.0') + 'x';
+  };
+  const plus = mk('cam-sens-plus', '+', 'Camera sensitivity up');
+  const minus = mk('cam-sens-minus', '−', 'Camera sensitivity down');
+  plus.addEventListener('click', (e) => { e.stopPropagation(); input?.setSensitivity((input?.sensitivity ?? 1) + 0.2); refresh(); });
+  minus.addEventListener('click', (e) => { e.stopPropagation(); input?.setSensitivity((input?.sensitivity ?? 1) - 0.2); refresh(); });
+  label.style.display = 'none'; // no text label, +/- buttons read alone
+  wrap.appendChild(label);
+  document.body.appendChild(wrap);
+  refresh();
+}
+
 function updateActionButton(): void {
   if (!actionBtn) return;
   const ctx = actionContext();
@@ -449,9 +507,9 @@ function wireMusicToggle(): void {
   musicBtn.type = 'button';
   musicBtn.setAttribute('aria-label', 'Toggle music');
   musicBtn.style.cssText =
-    'position:fixed;top:76px;right:12px;z-index:15;width:52px;height:52px;' +
-    'border-radius:16px;border:3px solid #2b2620;background:rgba(255,253,246,0.95);' +
-    'font-size:22px;cursor:pointer;box-shadow:3px 3px 0 rgba(43,38,32,0.2);' +
+    'position:fixed;top:10px;right:12px;z-index:15;width:40px;height:40px;' +
+    'border-radius:14px;border:2px solid rgba(43,38,32,0.75);background:rgba(255,253,246,0.88);' +
+    'font-size:19px;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,0.25);' +
     'touch-action:manipulation;';
   const refresh = () => {
     if (!musicBtn) return;
@@ -508,6 +566,12 @@ function wireTapToInteract(): void {
       -(clientY / window.innerHeight) * 2 + 1,
     );
     _tapRay.setFromCamera(_tapNDC, camera);
+    // Post boxes first: tap the red pillar box for a bounce + flag pop.
+    const boxHits = _tapRay.intersectObjects(postBoxHitMeshes(), false);
+    if (boxHits.length > 0) {
+      const zoneId = (boxHits[0].object as THREE.Mesh).userData.postBoxZone as string;
+      if (zoneId && tapPostBox(zoneId)) return;
+    }
     // Raycast against NPC hit-proxies; talk if the tapped NPC is in range.
     const npcObj = nearestNPCObject(player.group.position, 3.2);
     if (npcObj) {
@@ -529,6 +593,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  fxResize();
 });
 
 /** Familiar NPCs wave FIRST when you return ("remembered wave"). */
@@ -566,6 +631,7 @@ function checkZoneAnnounce(): void {
     if (found) {
       const z = BIOME_ZONES[found];
       announce(`You entered: ${z.name}`, true);
+      playDiscoveryShimmer(found);
       // Act II+: she waves first on entering a new place
       if (wavesFirst() && !director.active) player.character.playWave();
       // remembered wave: familiar neighbours wave first on return visits
@@ -582,6 +648,45 @@ function checkZoneAnnounce(): void {
   }
 }
 
+// ---------- day / evening / night (tap 🌙 cycles, smooth transitions) ----------
+let dayMode: 'auto' | 'day' | 'dusk' | 'night' = 'auto';
+let phaseNow = 0.3; // smoothed phase, eases toward target — no snap
+function toggleDayNight(): string {
+  dayMode = dayMode === 'auto' ? 'day' : dayMode === 'day' ? 'dusk'
+    : dayMode === 'dusk' ? 'night' : 'auto';
+  const label = dayMode === 'auto' ? 'Auto time' : dayMode === 'day' ? 'Day ☀️'
+    : dayMode === 'dusk' ? 'Evening 🌇 — aarti time in Varanasi' : 'Night 🌃';
+  announce(label, true);
+  return dayMode === 'auto' ? '🌙' : dayMode === 'day' ? '☀️'
+    : dayMode === 'dusk' ? '🌇' : '🌃';
+}
+function updateDayNight(t: number): void {
+  const sun = (window as unknown as Record<string, THREE.DirectionalLight>).__sun;
+  const hemi = (window as unknown as Record<string, THREE.HemisphereLight>).__hemi;
+  if (!sun || !hemi || !scene) return;
+  // phase 0..1: 0.25 noon, 0.5 evening, 0.78 night (auto = slow 240s cycle)
+  const target = dayMode === 'day' ? 0.25 : dayMode === 'dusk' ? 0.5
+    : dayMode === 'night' ? 0.78 : (t / 240 + 0.3) % 1;
+  // shortest-arc ease toward target: smooth screen transition, ~2-3 seconds
+  let dp = target - phaseNow;
+  dp -= Math.round(dp);
+  phaseNow = (phaseNow + dp * 0.025 + 1) % 1;
+  const elev = Math.sin(phaseNow * Math.PI * 2);
+  const day = THREE.MathUtils.clamp(elev * 1.6 + 0.35, 0, 1);
+  const dusk = Math.max(0, 1 - Math.abs(elev) * 3.2);
+  sun.intensity = 0.12 + day * 1.05;
+  sun.color.setRGB(1, 0.82 + day * 0.14 - dusk * 0.18, 0.62 + day * 0.26 - dusk * 0.3);
+  hemi.intensity = 0.34 + day * 1.3;
+  hemi.color.setRGB(0.55 + day * 0.36, 0.62 + day * 0.36, 0.85 + day * 0.15);
+  if (scene.fog instanceof THREE.Fog) {
+    scene.fog.color.setRGB(
+      0.16 + day * 0.62 + dusk * 0.22, 0.2 + day * 0.62, 0.34 + day * 0.5);
+  }
+  renderer.toneMappingExposure = 0.82 + day * 0.3;
+  // Ganga Aarti is an evening ceremony: bells only at dusk/night in Varanasi
+  setAartiMode(currentZoneId === 'varanasi' && day < 0.5);
+}
+
 function animate(): void {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -589,14 +694,14 @@ function animate(): void {
 
   // Title screen: slow orbit around the tiny planet behind the title card.
   if (isTitleUp()) {
-    const ang = t * 0.12;
+    const ang = 0.6; // fixed — no auto-rotate anywhere
     const r = 95;
     camera.position.set(Math.cos(ang) * r, 42, Math.sin(ang) * r);
     camera.up.set(0, 1, 0);
     camera.lookAt(0, 0, 0);
     updateScenery(dt, settings.reducedMotion);
     updateBiomes(dt, t);
-    renderer.render(scene, camera);
+    fxRender();
     return;
   }
 
@@ -621,7 +726,9 @@ function animate(): void {
       input.consumeJump(); // discard hops queued while chatting
       player.update(dt, _wish.set(0, 0, 0), camera); // idle life continues
     } else {
-      // Camera is fully automatic — no manual look (touch-first UX verdict).
+      // Camera moves ONLY when the player drags right side. No auto-rotate.
+      const drag = input.consumeCameraDrag();
+      if (drag.yaw !== 0 || drag.pitch !== 0) follow.applyDrag(drag.yaw, drag.pitch);
       const mv = input.moveVec();
       if (input.consumeJump()) player.tryJump();
 
@@ -634,8 +741,7 @@ function animate(): void {
       if (_fwd.lengthSq() < 1e-6) player.facingDir(_fwd);
       _fwd.normalize();
       _right.crossVectors(_fwd, _up).normalize();
-      // A/D strafe is 1.5x faster (Nitesh: "make A and D more rapid")
-      _wish.copy(_fwd).multiplyScalar(mv.y).addScaledVector(_right, mv.x * 1.5);
+      _wish.copy(_fwd).multiplyScalar(mv.y).addScaledVector(_right, mv.x);
 
       // QA demo mode: auto-walk forward along the facing direction.
       if (DEMO_SECS > 0 && demoTime < DEMO_SECS) {
@@ -644,6 +750,7 @@ function animate(): void {
       }
 
       player.update(dt, _wish, camera);
+      tryDropFootprint(player.group.position.x, player.group.position.z);
     }
     updateGreetings(dt);
     updateBursts(dt);
@@ -651,10 +758,14 @@ function animate(): void {
     follow.update(dt, player, settings.reducedMotion);
     if (viewCenter) {
       // QA establishing shot: park the camera above/outside the biome, looking in.
-      camera.position.set(viewCenter.x, 22, viewCenter.z + 26);
-      camera.lookAt(viewCenter.x, 0, viewCenter.z);
+      const vp = surfacePos(viewCenter, 30);
+      camera.position.copy(vp);
+      camera.lookAt(surfacePos(viewCenter, 1));
     }
     updateNPCs(t, settings.reducedMotion);
+    updateWayfinding(camera, t);
+    updateFootprints(dt);
+    updatePostBoxes(dt);
     updateScenery(dt, settings.reducedMotion);
     updateBiomes(dt, t);
 
@@ -671,6 +782,8 @@ function animate(): void {
 
     // Zone streaming: hide far biomes (every 30 frames)
     if (frames % 30 === 0) {
+      const seen = updateScoreboard(player.group.position);
+      if (seen) announce(`Lucknow place visited: ${seen} ✅`, true);
       updateZoneStreaming();
       checkZoneAnnounce();
     }
@@ -679,7 +792,11 @@ function animate(): void {
   updateTalkPrompt();
   updateActionButton();
   updateHeadLook();
-  renderer.render(scene, camera);
+  fxUpdate(dt, player.group.position, player.yaw());
+  updateDayNight(t);
+  camera.getWorldDirection(_camDir);
+  updateMission(player.group.position, Math.atan2(_camDir.x, -_camDir.z), t);
+  fxRender();
   frames++;
 
   // Postcard living-loop capture settles here — synchronously after render.
@@ -760,12 +877,15 @@ async function init(): Promise<void> {
 
   scene = new THREE.Scene();
   scene.add(buildSketchSky()); // flat turquoise sketchbook dome (fog:false)
-  scene.fog = new THREE.Fog(PAL.skyHorizon, 45, 120);
+  scene.fog = new THREE.Fog(PAL.skyHorizon, 60, 150);
 
   // Sketchbook lighting: bright flat midday, strong ambient wraparound,
   // gentle sun — no harsh shadows. Matches the Messenger "living sketchbook" feel.
-  scene.add(new THREE.HemisphereLight(0xe8fbff, 0xc9a86a, 1.6));
+  const hemi = new THREE.HemisphereLight(0xe8fbff, 0xc9a86a, 1.6);
+  scene.add(hemi);
+  (window as unknown as Record<string, unknown>).__hemi = hemi;
   const sun = new THREE.DirectionalLight(0xfff4e0, 1.1);
+  (window as unknown as Record<string, unknown>).__sun = sun;
   sun.position.set(30, 40, 14);
   scene.add(sun);
   milestone(28, 'Raising mountains and seas…');
@@ -791,6 +911,9 @@ async function init(): Promise<void> {
   milestone(72, 'Waking the neighbours…');
 
   buildNPCs(scene, built.npcDefs);
+  initWayfinding(scene);
+  initFootprints(scene);
+  initPostBoxes(scene);
   player = new Player(scene);
   milestone(88, 'Packing the mailbag…');
 
@@ -799,8 +922,7 @@ async function init(): Promise<void> {
   const want = PARAMS.get('biome');
   if (want && BIOME_CENTERS[want]) {
     const c = BIOME_CENTERS[want];
-    const p = latLonToDir(c.lat, c.lon);
-    player.group.position.set(p.x, terrainHeight(p) + 0.05, p.z);
+    player.teleport(c.lat, c.lon);
   }
   const view = PARAMS.get('view');
   if (view && BIOME_CENTERS[view]) {
@@ -809,14 +931,16 @@ async function init(): Promise<void> {
   }
 
   camera = new THREE.PerspectiveCamera(
-    55,
+    62, // wider frame: sky + distant places, screen not filled
     window.innerWidth / window.innerHeight,
     0.1,
     400,
   );
+  initFX(renderer, scene, camera, (window as unknown as Record<string, THREE.DirectionalLight>).__sun, potatoMode, isCoarsePointer());
   follow = new FollowCamera(camera);
   input = new Input(renderer.domElement);
   wireTouchActionButton();
+  wireCameraButtons();
   wireTapToInteract();
   wireMusicToggle();
   director = new DeliveryDirector(player, follow, scene);
@@ -825,6 +949,8 @@ async function init(): Promise<void> {
     announce('Delivery complete!');
     // Progress loop: record delivery, award stickers
     const newStickers = recordDelivery();
+    playDeliveryMotif(getProgress().lettersDelivered);
+    setDeliveryTarget(null);
     for (const s of newStickers) {
       setTimeout(() => showStickerEarned(s), 800);
     }
@@ -833,6 +959,8 @@ async function init(): Promise<void> {
   wirePauseUI();
   ensureTalkPrompt();
   buildProgressHUD();
+  buildScoreboard();
+  initMissionBeacon(scene); buildMissionUI(toggleDayNight); initQualityPlus(renderer);
 
   // --- Multiplayer: show login after a short delay (let world load first) ---
   setTimeout(() => {
