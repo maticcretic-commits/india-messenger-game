@@ -82,7 +82,7 @@ export const lucknowBiome: BiomeModule = {
 
     const center = ctx.latLonToDir(ZONE_LAT, ZONE_LON);
     const base = new THREE.Matrix4().compose(
-      new THREE.Vector3(), surfaceQuat(center, 0), new THREE.Vector3(0.5, 0.5, 0.5));
+      new THREE.Vector3(), surfaceQuat(center, 0), new THREE.Vector3(0.6, 0.5, 0.6)); // 1.2x horizontal spread: places distant, screen not filled
     base.setPosition(surfacePos(center, ctx.groundH(center) + 0.02)); // feet-level streets
     const group = new THREE.Group(); scene.add(group);
     const place = (obj: THREE.Object3D, x: number, y: number, z: number, ry = 0) => {
@@ -100,18 +100,19 @@ export const lucknowBiome: BiomeModule = {
     // Exact local->plane Jacobian (derived numerically from base matrix):
     // dLon = 0.123x + 0.774z ; dLat = -0.690x + 0.108z. Oriented boxes so
     // collision walls match the visual walls (no offset, no crossing).
+    // Jacobian x1.2 for the horizontal spread (see base scale above).
     const collideLocal = (x: number, z: number, hx: number, hz: number) =>
       addOrientedBoxCollider(
-        ZONE_LON + 0.123 * x + 0.774 * z, -ZONE_LAT + 0.690 * x - 0.108 * z,
-        0.123, 0.690, 0.774, -0.108, hx * 0.701, hz * 0.782);
+        ZONE_LON + 0.148 * x + 0.929 * z, -ZONE_LAT + 0.828 * x - 0.130 * z,
+        0.148, 0.828, 0.929, -0.130, hx * 0.841, hz * 0.938);
     const circleLocal = (x: number, z: number, r: number) =>
-      addCollider(ZONE_LON + 0.123 * x + 0.774 * z, -ZONE_LAT + 0.690 * x - 0.108 * z, r * 0.74);
+      addCollider(ZONE_LON + 0.148 * x + 0.929 * z, -ZONE_LAT + 0.828 * x - 0.130 * z, r * 0.888);
     const latLonLocal = (x: number, z: number): [number, number] =>
-      [ZONE_LAT - 0.690 * x + 0.108 * z, ZONE_LON + 0.123 * x + 0.774 * z];
+      [ZONE_LAT - 0.828 * x + 0.130 * z, ZONE_LON + 0.148 * x + 0.929 * z];
 
     // ---- ground: bazaar street + pavements ----
     box(46, 0.25, 34, C.pavement, 0, 0.05, 0);
-    box(46, 0.3, 7, C.road, 0, 0.1, 6);            // Hazratganj road
+    box(52, 0.3, 8.6, C.road, 0, 0.1, 6);          // Hazratganj MG Road — wide, open
     box(7, 0.3, 34, C.road, -4, 0.1, 0);           // cross road
     for (let i = -5; i <= 5; i++) box(1.6, 0.34, 0.35, 0xffffff, i * 4, 0.12, 6); // lane dashes
 
@@ -170,7 +171,7 @@ export const lucknowBiome: BiomeModule = {
 
     // ---- 5. Aminabad stalls + crates (street edge) ----
     for (let i = 0; i < 8; i++) {
-      const x = -19 + i * 5.4; const z = 1.8;
+      const x = -21 + i * 6.0; const z = 0.4;
       box(3.2, 1.1, 1.6, C.wood, x, 0.65, z);
       for (const px of [-1.4, 1.4]) cyl(0.07, 0.07, 2.6, C.wood, x + px, 1.3, z - 0.7, 6);
       const canopy = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.12, 2.4),
@@ -213,7 +214,7 @@ export const lucknowBiome: BiomeModule = {
     mark('gomti', 'Gomti Riverfront', 0, 2, -14);
 
     // ---- string bulbs over bazaar (instanced, emissive) ----
-    const N = 180;
+    const N = 60;
     const bulbs = new THREE.InstancedMesh(
       new THREE.SphereGeometry(0.1, 6, 5),
       new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffc978, emissiveIntensity: 2.6 }),
@@ -225,7 +226,7 @@ export const lucknowBiome: BiomeModule = {
       const x = -21 + (i / N) * 42;
       const z = [3.2, 6, 8.8][row];
       const sag = Math.sin((x + 21) * 0.9) * 0.35;
-      dummy.position.set(x, 4.4 - Math.abs(sag), z);
+      dummy.position.set(x, 5.8 - Math.abs(sag), z);
       dummy.quaternion.identity(); dummy.scale.setScalar(1); dummy.updateMatrix();
       dummy.applyMatrix4(base);
       bulbs.setMatrixAt(i, dummy.matrix);
@@ -278,8 +279,8 @@ export const lucknowBiome: BiomeModule = {
     place(signBoard('GPO', '#f7ecd2', '#5a2a1a', 2.4), -20.3, 6.4, 12.72);
     collideLocal(-20.3, 14.6, 2.5, 2.0);
     // Atal Chowk (Hazratganj crossing) + Love Lane + Metro signs
-    place(signBoard('ATAL CHOWK', '#1a4a2a', '#ffffff', 4.2), -0.6, 4.35, 3.5);
-    place(signBoard('LOVE LANE →', '#f7ecd2', '#a03a5a', 3.4), 7.2, 3.1, 9.9);
+    place(signBoard('ATAL CHOWK', '#1a4a2a', '#ffffff', 3.0), -0.6, 4.6, 2.0);
+    place(signBoard('LOVE LANE →', '#f7ecd2', '#a03a5a', 2.4), 7.2, 3.4, 10.1);
     cyl(0.09, 0.11, 3.6, 0x2a6ad9, 12.5, 1.8, 9.9, 8);
     place(signBoard('METRO', '#2a6ad9', '#ffffff', 2.6), 12.5, 3.85, 9.9);
     circleLocal(12.5, 9.9, 0.35);
@@ -321,11 +322,7 @@ export const lucknowBiome: BiomeModule = {
       box(1.9, 0.5, 0.12, C.wood, x + 2.1, 0.95, 10.18);               // bench back
       cyl(0.26, 0.22, 0.7, 0x2a7a5a, x - 1.7, 0.5, 9.9, 8);            // dustbin
     }
-    // signpost at the crossing — where to go, in the world itself
-    cyl(0.09, 0.11, 3.4, C.dark, -0.6, 1.7, 3.5, 8);
-    place(signBoard('CHARBAGH →', '#2b2620', '#ffd98a', 3.2), -0.6, 3.15, 3.5);
-    place(signBoard('← IMAMBARA', '#2b2620', '#9fd8ff', 3.2), -0.6, 2.45, 3.5);
-    place(signBoard('GOMTI ↑', '#2b2620', '#7cfc9a', 2.6), -0.6, 1.8, 3.5);
+    // (signpost removed Phase 3: pill + minimap guide, no foreground boards)
     // shop facade detail: cornice, pilasters, AC units, lanterns
     for (let i = 0; i < 6; i++) {
       const x = -17.5 + i * 7;
@@ -371,13 +368,13 @@ export const lucknowBiome: BiomeModule = {
     // taller blocks, lit windows, water tanks, minaret/dome silhouettes.
     // Backdrop scale makes the district feel inside a real big city.
     const skyCols=[0xd9c9b8,0xc9b8a8,0xe8d9c8,0xb8a898,0xd9b8a8];
-    for(let i=0;i<14;i++){const x=-24+i*3.7;const h=7+((i*37)%9);
-      box(3.2,h,3,skyCols[i%5],x,h/2,20.5);
-      for(let wy=1.6;wy<h-0.8;wy+=1.7)for(let wx=-1;wx<=1;wx++)box(0.5,0.7,0.18,(i+Math.round(wy))%3?0xffe9a8:0x8ab8d9,x+wx*0.95,wy,18.95);
-      cyl(0.55,0.55,0.9,0x2e2a26,x+0.8,h+0.45,20.5,8);} // roof water tank
-    for(let i=0;i<12;i++){const x=-23+i*4.2;const h=6+((i*53)%8);
-      box(3.6,h,3,skyCols[(i+2)%5],x,h/2,-24);
-      for(let wy=1.6;wy<h-0.8;wy+=1.7)box(0.55,0.7,0.18,0xffe9a8,x-0.8,wy,-22.45),box(0.55,0.7,0.18,0xffd98a,x+0.8,wy,-22.45);}
+    for(let i=0;i<14;i++){const x=-27+i*4.2;const h=3+((i*37)%3.5);
+      box(3.2,h,3,skyCols[i%5],x,h/2,28);
+      for(let wy=1.6;wy<h-0.8;wy+=1.7)for(let wx=-1;wx<=1;wx++)box(0.5,0.7,0.18,(i+Math.round(wy))%3?0xffe9a8:0x8ab8d9,x+wx*0.95,wy,26.45);
+      cyl(0.55,0.55,0.9,0x2e2a26,x+0.8,h+0.45,28,8);} // roof water tank
+    for(let i=0;i<12;i++){const x=-26+i*4.8;const h=2.8+((i*53)%3);
+      box(3.6,h,3,skyCols[(i+2)%5],x,h/2,-31);
+      for(let wy=1.6;wy<h-0.8;wy+=1.7)box(0.55,0.7,0.18,0xffe9a8,x-0.8,wy,-29.45),box(0.55,0.7,0.18,0xffd98a,x+0.8,wy,-29.45);}
     // facade posters / Hindi boards (canvas signs, generic, no brands)
     place(signBoard('चाय 10₹','#fff3d6','#7a1f1f',2.2),-13.2,2.1,10.38);
     place(signBoard('किताबें','#e8f0ff','#1a3a6a',2.2),3.5,2.1,10.38);
@@ -400,7 +397,7 @@ export const lucknowBiome: BiomeModule = {
     collideLocal(14, -11, 7.7, 2.2);                  // Charbagh station
     circleLocal(8.5, -11, 1.1); circleLocal(19.5, -11, 1.1);
     for (let i = 0; i < 6; i++) collideLocal(-17.5 + i * 7, 12.5, 3.35, 2.15); // shops
-    for (let i = 0; i < 8; i++) collideLocal(-19 + i * 5.4, 1.8, 1.75, 0.95);  // stalls
+    for (let i = 0; i < 8; i++) collideLocal(-21 + i * 6.0, 0.4, 1.75, 0.95);  // stalls
     collideLocal(3, 6, 1.5, 0.95);                    // parked auto-rickshaw
     collideLocal(0, -17.6, 23, 2.9);                  // Gomti water (bank open)
     collideLocal(-23.1, 0, 0.6, 17.5);                // boundary walls
