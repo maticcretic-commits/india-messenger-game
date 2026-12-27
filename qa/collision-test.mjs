@@ -3,11 +3,11 @@
 //      node qa/collision-test.mjs
 import { addOrientedBoxCollider, addCollider, resolveCollision, resolveSweep, isBlocked, boxColliderCount } from '/tmp/colltest/collision.js';
 const LON = 80.91, LAT = 26.85;
-// exact Jacobian: dLon=.123x+.774z, dLat=-.690x+.108z (see lucknow.ts)
-const box = (x, z, hx, hz) => addOrientedBoxCollider(LON + .123*x + .774*z, -LAT + .690*x - .108*z, .123, .690, .774, -.108, hx*.701, hz*.782);
-const circ = (x, z, r) => addCollider(LON + .123*x + .774*z, -LAT + .690*x - .108*z, r*.74);
-const plane = (x, z) => [LON + .123*x + .774*z, -LAT + .690*x - .108*z];
-const toLocal = (px, pz) => { const dx=px-LON, dz=pz+LAT; return [0.197*dx+1.415*dz, 1.261*dx-0.225*dz]; };
+// exact Jacobian x1.2 spread: dLon=.148x+.929z, dLat=-.828x+.130z (see lucknow.ts)
+const box = (x, z, hx, hz) => addOrientedBoxCollider(LON + .148*x + .929*z, -LAT + .828*x - .130*z, .148, .828, .929, -.130, hx*.841, hz*.938);
+const circ = (x, z, r) => addCollider(LON + .148*x + .929*z, -LAT + .828*x - .130*z, r*.888);
+const plane = (x, z) => [LON + .148*x + .929*z, -LAT + .828*x - .130*z];
+const toLocal = (px, pz) => { const dx=px-LON, dz=pz+LAT; return [0.164*dx+1.179*dz, 1.051*dx-0.188*dz]; };
 // same registration as src/biomes/lucknow.ts
 box(-15,-10,7.2,2.2); circ(-21,-10,1); circ(-9,-10,1);
 box(-19.5,-3,0.85,0.85); box(-14.5,-3,0.85,0.85);
