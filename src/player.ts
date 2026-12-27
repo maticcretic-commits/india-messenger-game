@@ -74,7 +74,7 @@ export class Player {
   outfit: OutfitId = 'original';
   /** Head-local yaw for the character to glance toward; set by main.ts. */
   lookYaw: number | undefined = undefined;
-  private facing = new THREE.Vector3(0.39, -0.52, 0.76).normalize(); // toward Hazratganj arcade
+  private facing = new THREE.Vector3(0.929, 0, -0.130).normalize(); // east down MG Road, Charbagh ahead
   /** 2D gameplay position (x=lonDeg, z=-latDeg). Rendered on the sphere. */
   private coord = new THREE.Vector3();
   private verticalVel = 0;
@@ -110,7 +110,7 @@ export class Player {
 
     // Spawn at the Himalayan village post office (72.05°N, 2.8°E) —
     // the player starts where the roads and buildings are.
-    const p0 = latLonToDir(30.26, 85.06); // Lucknow spawn: Atal Chowk crossing (local x=-4,z=6), arcade view
+    const p0 = latLonToDir(29.29, 86.19); // Lucknow spawn: open MG Road (local x=-2,z=6), camera inside district
     this.coord.set(p0.x, 0, p0.z);
     this.smoothGroundY = groundAt(p0.x, p0.z) + HOVER;
     this.syncTransform();
