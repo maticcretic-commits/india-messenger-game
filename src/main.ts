@@ -50,6 +50,7 @@ import { initFX, fxUpdate, fxRender, fxResize } from './fx';
 import { buildScoreboard, updateScoreboard } from './scoreboard';
 import { buildMissionUI, updateMission, initMissionBeacon } from './lucknow-mission';
 import { initQualityPlus } from './quality-plus';
+import { initCleanHud } from './clean-hud';
 
 // Multiplayer instance (null = solo mode)
 let mp: Multiplayer | null = null;
@@ -960,7 +961,7 @@ async function init(): Promise<void> {
   ensureTalkPrompt();
   buildProgressHUD();
   buildScoreboard();
-  initMissionBeacon(scene); buildMissionUI(toggleDayNight); initQualityPlus(renderer);
+  initMissionBeacon(scene); buildMissionUI(toggleDayNight); initQualityPlus(renderer); initCleanHud();
 
   // --- Multiplayer: show login after a short delay (let world load first) ---
   setTimeout(() => {
