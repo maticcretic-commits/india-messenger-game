@@ -58,6 +58,7 @@ let toast: HTMLDivElement | null = null;
 let lastDist = Infinity;
 let bestDist = Infinity; let bestAt = 0; let hintStep = -1;
 let toastUntil = 0;
+let cardOpen = false; let lastDistShown = Infinity; let lastArrowDeg = 0;
 
 function persist(): void {
   try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* ok */ }
@@ -73,7 +74,7 @@ let storyShownFor = -1;
 function showStory(title: string, body: string, btn = 'Samajh gaya ▶', onClose?: () => void): void {
   document.getElementById('story-box')?.remove();
   const box = document.createElement('div'); box.id = 'story-box';
-  box.style.cssText = 'position:fixed;left:50%;bottom:118px;animation:storyIn .45s cubic-bezier(.2,1.4,.4,1);transform:translateX(-50%);z-index:46;width:min(340px,88vw);background:rgba(255,253,246,0.98);border:3px solid #2b2620;border-radius:18px;padding:14px 16px;text-align:center;color:#2b2620;box-shadow:0 8px 24px rgba(0,0,0,0.35);';
+  box.style.cssText = 'position:fixed;left:50%;bottom:158px;animation:storyIn .45s cubic-bezier(.2,1.4,.4,1);transform:translateX(-50%);z-index:46;width:min(300px,84vw);background:rgba(255,253,246,0.96);border:2px solid rgba(43,38,32,0.8);border-radius:18px;padding:12px 14px;text-align:center;color:#2b2620;box-shadow:0 8px 24px rgba(0,0,0,0.35);';
   const h = document.createElement('div'); h.style.cssText='font-weight:800;font-size:16px'; h.textContent = title;
   const t = document.createElement('div'); t.style.cssText='margin:8px 0;font-size:15px'; t.textContent = body;
   const b = document.createElement('button'); b.type='button'; b.textContent = btn;
@@ -118,16 +119,18 @@ export function buildMissionUI(onDayNight: () => string): void {
   card = document.createElement('div');
   card.id = 'mission-card';
   card.style.cssText =
-    'position:fixed;left:50%;transform:translateX(-50%);top:10px;z-index:26;width:min(330px,72vw);text-align:center;' +
-    'background:rgba(255,253,246,0.94);border:3px solid #2b2620;border-radius:16px;' +
-    'padding:8px 12px;font-size:13px;color:#2b2620;box-shadow:3px 3px 0 rgba(43,38,32,0.2);';
+    'position:fixed;left:50%;transform:translateX(-50%);top:10px;z-index:26;max-width:min(340px,86vw);text-align:center;' +
+    'background:rgba(255,253,246,0.88);border:2px solid rgba(43,38,32,0.75);border-radius:999px;' +
+    'padding:6px 16px;font-size:14px;color:#2b2620;box-shadow:0 3px 10px rgba(0,0,0,0.25);cursor:pointer;touch-action:manipulation;white-space:nowrap;';
+  card.title = 'Tap for route details';
+  card.addEventListener('click', () => { cardOpen = !cardOpen; renderCard(lastDistShown, lastArrowDeg); });
   document.body.appendChild(card);
 
   minimap = document.createElement('canvas');
   minimap.id = 'minimap';
   minimap.width = minimap.height = 132;
   minimap.style.cssText =
-    'position:fixed;right:10px;top:172px;z-index:26;width:92px;height:92px;' +
+    'position:fixed;right:10px;top:58px;z-index:26;width:64px;height:64px;' +
     'border-radius:50%;border:3px solid rgba(255,255,255,0.9);' +
     'box-shadow:0 4px 14px rgba(0,0,0,0.4);background:#20303c;';
   document.body.appendChild(minimap);
@@ -146,16 +149,16 @@ export function buildMissionUI(onDayNight: () => string): void {
     const b = document.createElement('button');
     b.id = id; b.type = 'button'; b.textContent = label;
     b.style.cssText =
-      `position:fixed;right:14px;top:${top}px;z-index:26;width:48px;height:48px;` +
-      'border-radius:16px;border:3px solid #2b2620;background:rgba(255,253,246,0.95);' +
-      'font-size:22px;box-shadow:3px 3px 0 rgba(43,38,32,0.2);touch-action:manipulation;';
+      `position:fixed;right:12px;top:${top}px;z-index:26;width:40px;height:40px;` +
+      'border-radius:14px;border:2px solid rgba(43,38,32,0.75);background:rgba(255,253,246,0.88);' +
+      'font-size:19px;box-shadow:0 3px 10px rgba(0,0,0,0.25);touch-action:manipulation;';
     b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
     document.body.appendChild(b);
     return b;
   };
-  const dn = mkBtn('daynight-btn', '🌙', 272, () => { dn.textContent = onDayNight(); });
-  const cb = mkBtn('credits-btn', 'ℹ️', 326, showCredits); cb.setAttribute('aria-label','Credits and music'); cb.title='Credits';
-  const sb = mkBtn('story-btn', '📖', 380, showJournal); sb.setAttribute('aria-label','Story journal'); sb.title='Story'; dn.setAttribute('aria-label','Day night'); dn.title='Day / night'; minimap.setAttribute('role','img'); minimap.setAttribute('aria-label','Lucknow minimap: pink parcel is your delivery place');
+  const dn = mkBtn('daynight-btn', '🌙', 130, () => { dn.textContent = onDayNight(); });
+  const cb = mkBtn('credits-btn', 'ℹ️', 222, showCredits); cb.setAttribute('aria-label','Credits and music'); cb.title='Credits';
+  const sb = mkBtn('story-btn', '📖', 176, showJournal); sb.setAttribute('aria-label','Story journal'); sb.title='Story'; dn.setAttribute('aria-label','Day evening night'); dn.title='Day / Evening / Night'; minimap.setAttribute('role','img'); minimap.setAttribute('aria-label','Lucknow minimap: pink parcel is your delivery place');
   const cur0 = missionAt(save.step);
   // Story first, tutorial after — never two boxes fighting on first screen.
   if (cur0) setTimeout(() => { storyShownFor = save.step; showStory(`${cur0.ch.title}`, `${cur0.m.item} · ${cur0.m.from} → ${cur0.m.to}\n${cur0.m.intro}`, 'Samajh gaya ▶', () => { if (!localStorage.getItem(TUT_KEY)) showTutorial(); }); }, 600);
@@ -220,8 +223,9 @@ function showCredits(): void {
     '<p>🎵 <b>Music:</b> original soothing loop synthesized live in your ' +
     'browser (soft piano-style arpeggio + pad). No copied song, no audio files. ' +
     'Mute with the 🎵 button.</p>' +
-    '<p>🪔 <b>Varanasi aarti:</b> original synthesized temple bells + manjira, ' +
-    'pattern from public aarti reference only — no recording copied.</p>' +
+    '<p>🪔 <b>Varanasi Ganga Aarti:</b> original synthesized conch swell, temple bells, ' +
+    'manjira and soft drum; seven priests, tiered lamps in unison — public aarti ' +
+    'reference only, no video or recording copied. Best at Evening 🌇.</p>' +
     '<p>🗺️ <b>Real routes:</b> mission card shows real Lucknow road + km ' +
     '(Charbagh→Hazratganj MG Road ≈2.5 km). District is compact/stylized.</p>' +
     '<p>🌧️ <b>City sound:</b> original synthesized rain, bazaar murmur, ' +
@@ -252,29 +256,37 @@ const NEARBY: Record<string,string> = {
 };
 function renderCard(dist: number, arrowDeg: number): void {
   if (!card) return;
+  lastDistShown = dist; lastArrowDeg = arrowDeg;
   const t = target();
-  const arrow = ['⬆️', '↗️', '➡️', '↘️', '⬇️', '↙️', '⬅️', '↖️'][
-    ((Math.round(arrowDeg / 45) % 8) + 8) % 8];
   const cur = missionAt(save.step);
+  const near = Number.isFinite(dist) && dist < 12;
+  card.style.borderColor = near ? '#1a9e4b' : 'rgba(43,38,32,0.75)';
+  card.style.borderRadius = cardOpen ? '18px' : '999px';
+  const distTxt = Number.isFinite(dist) ? Math.max(0, Math.round(dist)) + ' m' : '';
+  if (!cardOpen) {
+    // Phase 3 declutter: ONE quiet pill — arrow, place, distance. Nothing else.
+    const itemIcon = cur ? cur.m.item.split(' ')[0] : '📦';
+    card.innerHTML =
+      `<span style="display:inline-block;transform:rotate(${arrowDeg}deg);font-size:17px">⬆️</span> ` +
+      `<b style="font-size:16px">${t ? t.name : '…'}</b> <span style="font-weight:800">${distTxt}</span> ${itemIcon}` +
+      (near ? ' <b style="color:#1a9e4b">✅</b>' : '');
+    return;
+  }
   const head = cur ? `${cur.ch.title} · ${cur.idx + 1}/${cur.ch.missions.length}` : '🎉 Story complete · Free roam';
   const what = cur ? `${cur.m.item} → ${t ? t.name : '…'}` : `📦 Deliver to ${t ? t.name : '…'}`;
   const bar = '▓'.repeat(Math.min(STORY_TOTAL, save.step)) + '░'.repeat(Math.max(0, STORY_TOTAL - save.step));
-  const near = Number.isFinite(dist) && dist < 12;
   const stuck = Number.isFinite(dist) && dist > 15 && performance.now() - bestAt > 45000 && bestAt > 0;
-  card.style.borderColor = near ? '#1a9e4b' : '#2b2620';
   card.innerHTML =
-    `<div style="font-size:11px;font-weight:800;letter-spacing:.08em">🎯 GO HERE · ${head}</div>` +
-    `<div style="font-weight:900;font-size:19px;line-height:1.15">${t ? t.name : '…'}</div>` +
+    `<div style="font-size:11px;font-weight:800;letter-spacing:.08em">${head}</div>` +
+    `<div style="font-weight:900;font-size:19px;line-height:1.15">${t ? t.name : '…'} · ${distTxt}</div>` +
     `<div style="font-size:13px">${what}</div>` +
-    `<div style="font-size:22px;font-weight:900"><span style="display:inline-block;transform:rotate(${arrowDeg}deg)">⬆️</span> ${Number.isFinite(dist) ? Math.max(0, Math.round(dist))+' m' : ''}</div>` +
-    `<div style="font-size:11px;letter-spacing:1px">${bar} ${Math.min(save.step, STORY_TOTAL)}/${STORY_TOTAL}</div>` +
-    `<div>🪙 ${save.coins} &nbsp; ⭐ ${save.stars} &nbsp; ✅ ${save.done}</div>` +
-    (cur ? `<div style="font-size:12px;font-weight:800">🤲 In your hand: ${cur.m.item} <span style="color:#7a6a4a">(${cur.m.from} → ${cur.m.to})</span></div>` : '') +
-    `<div style="font-size:12px">💌 Letter pieces: ${'✉️'.repeat(Math.min(3, Math.max(0, save.step - 3)))}${'▫️'.repeat(3 - Math.min(3, Math.max(0, save.step - 3)))} ${Math.min(3, Math.max(0, save.step - 3))}/3</div>` +
+    `<div style="font-size:11px;letter-spacing:1px">${bar} ${Math.min(save.step, STORY_TOTAL)}/${STORY_TOTAL} &nbsp; 🪙 ${save.coins} ⭐ ${save.stars}</div>` +
+    (cur ? `<div style="font-size:12px;font-weight:800">🤲 ${cur.m.item} <span style="color:#7a6a4a">(${cur.m.from} → ${cur.m.to})</span></div>` : '') +
     (cur ? `<div style="font-size:11px;color:#7a6a4a;font-weight:700">🗺️ ${cur.m.route}</div>` : '') +
     (t && NEARBY[t.id] ? `<div style="font-size:11px;color:#5a6a7a">📍 ${NEARBY[t.id]}</div>` : '') +
     (near ? '<div style="font-weight:900;color:#1a9e4b">✅ Almost there — walk to the gold ring!</div>' : '') +
-    (stuck ? '<div style="font-weight:800">💡 Hint: follow the gold dots on the ground.</div>' : '');
+    (stuck ? '<div style="font-weight:800">💡 Hint: follow the gold dots on the ground.</div>' : '') +
+    '<div style="font-size:10px;color:#9a8a6a">tap to hide</div>';
 }
 
 const _pp = new THREE.Vector3();
@@ -292,7 +304,7 @@ export function updateMission(playerPos: THREE.Vector3, camYaw: number, t: numbe
   planeFromSphere(tgt.world, _tp);
   // Feed traffic braking (local x = south, z = east; see lucknow.ts).
   const _dxp = _pp.x - 80.91; const _dzp = _pp.z + 26.85;
-  setLucknowPlayerLocal(0.197 * _dxp + 1.415 * _dzp, 1.261 * _dxp - 0.225 * _dzp);
+  setLucknowPlayerLocal(0.164 * _dxp + 1.179 * _dzp, 1.051 * _dxp - 0.188 * _dzp);
   const bearing = Math.atan2(_tp.x - _pp.x, -(_tp.z - _pp.z));
   renderCard(dist, ((bearing - camYaw) * 180) / Math.PI);
 
