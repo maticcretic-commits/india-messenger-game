@@ -55,8 +55,8 @@ export function terrainHeight(pos: THREE.Vector3): number {
     // Flat Lucknow ONLY: whole district (plane radius ~21 at corners) is
     // exactly one height — no feather inside shops/streets, so altitude can
     // never suddenly rise at a shop. Feather only far outside district.
-    if(d<24) h=LUCKNOW_HEIGHT;
-    else if(d<34){const t=smoothstep(34,24,d); h=h*(1-t)+LUCKNOW_HEIGHT*t;} }
+    if(d<29) h=LUCKNOW_HEIGHT;
+    else if(d<40){const t=smoothstep(40,29,d); h=h*(1-t)+LUCKNOW_HEIGHT*t;} }
   // Himalayan foothills rise toward the north pole (after flattening so the
   // village plateau rides up with the range instead of being wiped out).
   const lat = -z;
@@ -166,7 +166,7 @@ export function buildPlanet(): THREE.Group {
     const varM = zoneMask(plane, new THREE.Vector3(-52,0,-30), 16, 9);
     if (varM > 0.001) col.lerp(new THREE.Color(0xcfa06b), varM * 0.92);
     // Lucknow: warm city pavement ground under the district
-    const lkoM = zoneMask(plane, new THREE.Vector3(80.91, 0, -26.85), 34, 24);
+    const lkoM = zoneMask(plane, new THREE.Vector3(80.91, 0, -26.85), 40, 29);
     if (lkoM > 0.001) col.lerp(new THREE.Color(0xb8a888), lkoM * 0.92);
     // Lake basin -> sandy rim (water shell shows in the deep part)
     const lm = lakeMask(plane);
